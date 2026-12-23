@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MudRush</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='6' y='3' width='3' height='27' rx='1' fill='%23fff'/><path d='M9 4 L28 9 L9 15 Z' fill='%23ff5a4e'/><ellipse cx='16' cy='28' rx='14' ry='4' fill='%237a5230'/></svg>" />
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <div id="lobby" class="screen">
+    <div class="panel">
+      <h1><span class="r">MUD</span><span class="b">RUSH</span></h1>
+      <p class="tagline">Capture the flag. Tag 'em in the mud.</p>
+      <div class="cols">
+        <div>
+          <label>Your name <input id="name" maxlength="16" placeholder="Runner" autocomplete="off" /></label>
+          <label>Team
+            <select id="team">
+              <option value="auto">Auto-balance</option>
+              <option value="0">Red</option>
+              <option value="1">Blue</option>
+            </select>
+          </label>
+          <label>Team size
+            <select id="teamsize">
+              <option value="0">No bots: humans only</option>
+              <option value="2">2 vs 2</option>
+              <option value="3" selected>3 vs 3</option>
+              <option value="4">4 vs 4</option>
+              <option value="5">5 vs 5</option>
+              <option value="6">6 vs 6</option>
+            </select>
+            <small>Bots fill the empty spots. Set by the first player to join.</small>
+          </label>
+          <label>Graphics
+            <select id="quality">
+              <option value="low">Low: fastest, no shadows</option>
+              <option value="medium" selected>Medium</option>
+              <option value="high">High</option>
+            </select>
+          </label>
+          <label>Mouse sensitivity <input id="sens" type="range" min="0.3" max="3" step="0.1" value="1" /></label>
+          <label class="check"><input id="announcer" type="checkbox" checked /> Announcer voice</label>
+          <button id="play">PLAY</button>
+          <p id="lobby-status" class="status"></p>
+        </div>
+        <div class="rules">
+          <h3>How to play</h3>
+          <ul>
+            <li>Steal the <b>enemy flag</b> and run it back to the glowing ring at <b>your base</b>. First to <b>3</b> wins.</li>
+            <li><b>Lunge</b> to tag enemies who are on <b>your half</b>, or anyone carrying your flag. Tagged runners are <b>stuck in the mud</b> for 5 s.</li>
+            <li>Stuck? A teammate can <b>touch you</b> to pull you free. Press <b>F</b> to call for help.</li>
+            <li>A tagged carrier <b>fumbles</b> the flag. Touch your own dropped flag to send it home.</li>
+            <li>Grab power-ups: <b class="boost">Speed Boost</b> and <b class="bomb">Mud Bomb</b> (a puddle that slows anyone who runs in, you too).</li>
+          </ul>
+          <div class="controls">
+            <div><b>WASD</b> run</div><div><b>Mouse</b> look</div>
+            <div><b>Shift</b> sprint</div><div><b>Space</b> jump</div>
+            <div><b>Left click</b> lunge / tag</div><div><b>Right click / Q</b> use item</div>
+            <div><b>F</b> call for help</div><div><b>Tab</b> scoreboard</div>
+            <div><b>Esc</b> pause / leave match</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="hud" class="hidden">
+    <div id="speedlines"></div>
+    <div id="turf-vignette"></div>
+    <div id="mudscreen"></div>
+    <div id="nametags"></div>
+    <div id="markers"></div>
+    <div id="crosshair">
+      <svg viewBox="-24 -24 48 48" width="48" height="48">
+        <circle r="17" class="cd-base" />
+        <circle id="cd-ring" r="17" class="cd-ring" pathLength="100" transform="rotate(-90)" />
+        <circle r="3" class="dot" />
+      </svg>
+      <div id="tag-hint">TAG!</div>
+    </div>
+    <div id="scorebar">
+      <div class="sb-team red"><span class="sb-name">RED</span><span id="score-red">0</span></div>
+      <div id="clock-wrap"><div id="clock">6:00</div><div id="phase-label"></div></div>
+      <div class="sb-team blue"><span id="score-blue">0</span><span class="sb-name">BLUE</span></div>
+    </div>
+    <div id="flagstatus"><div id="fs-0" class="fs"></div><div id="fs-1" class="fs"></div></div>
+    <div id="feed"></div>
+    <div id="center"></div>
+    <div id="popup"></div>
+    <div id="turf"></div>
+    <div id="bottom-left">
+      <div id="item-slot"><div id="item-icon"></div><div id="item-key">Q</div></div>
+      <div class="bars">
+        <div class="bar-label">STAMINA <span id="boost-label"></span></div>
+        <div class="bar"><div id="stamina-bar"></div></div>
+      </div>
+    </div>
+    <div id="stuck-panel" class="hidden">
+      <svg viewBox="-60 -60 120 120" width="120" height="120">
+        <circle r="50" class="st-base" />
+        <circle id="st-ring" r="50" class="st-ring" pathLength="100" transform="rotate(-90)" />
+      </svg>
+      <div id="stuck-sec">5</div>
+      <div id="stuck-title">STUCK IN THE MUD!</div>
+      <div id="stuck-hint">Press <b>F</b> to call for help</div>
+    </div>
+    <div id="toast"></div>
+    <div id="scoreboard" class="hidden"></div>
+    <div id="pause" class="hidden">
+      <div class="pause-panel">
+        <h2>PAUSED</h2>
+        <p>The match keeps going without you!</p>
+        <button id="resume">RESUME</button>
+        <button id="leave">LEAVE MATCH</button>
+      </div>
+    </div>
+    <div id="netinfo"></div>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
