@@ -164,7 +164,7 @@ export class Avatar {
       this.legL.rotation.x = 0; this.legR.rotation.x = 0;
     } else if (!p.grounded) {
       this.legL.rotation.x = 0.7; this.legR.rotation.x = -0.4;
-      this.armL.rotation.set(-1.2, 0, -0.4); this.armR.rotation.set(-1.2, 0, 0.4);
+      this.armL.rotation.set(1.2, 0, -0.4); this.armR.rotation.set(1.2, 0, 0.4);
     } else {
       const amp = 0.25 + run * 0.75;
       this.legL.rotation.x = sw * amp;
@@ -175,8 +175,9 @@ export class Avatar {
     if (this.reach > 0.01 && !p.stuck) {
       // Lunging: both arms thrust forward to tag.
       const r = this.reach;
-      this.armL.rotation.x = THREE.MathUtils.lerp(this.armL.rotation.x, -Math.PI / 2 - 0.3, r);
-      this.armR.rotation.x = THREE.MathUtils.lerp(this.armR.rotation.x, -Math.PI / 2 - 0.3, r);
+      const ahead = Math.PI / 2 + this.lean; // level with the ground, despite the body's forward lean
+      this.armL.rotation.x = THREE.MathUtils.lerp(this.armL.rotation.x, ahead, r);
+      this.armR.rotation.x = THREE.MathUtils.lerp(this.armR.rotation.x, ahead, r);
     }
     if (p.carry >= 0 && !p.stuck) {
       // Pump one arm holding the flag high.
