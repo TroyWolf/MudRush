@@ -131,6 +131,9 @@ export class Avatar {
     this.body.add(this.backFlag);
   }
 
+  /** Lean the carried flag to one side, so it stays off the crosshair when seen from behind. */
+  leanFlagAside() { this.backFlag.rotation.z = -0.4; }
+
   setNumber(num: number) {
     if (num === this.num) return;
     this.num = num;

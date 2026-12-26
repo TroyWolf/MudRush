@@ -56,6 +56,9 @@ export class Field {
   private pennants: THREE.Mesh[] = [];
   private water: THREE.Mesh;
   private tmp = new THREE.Object3D();
+  /** Scenery the chase camera must not end up behind or inside. */
+  readonly cameraBlockers: THREE.Object3D[];
+  private hedges: THREE.Mesh[] = [];
   /** Crowd excitement per team, decays over time. */
   cheer: [number, number] = [0, 0];
 
@@ -73,8 +76,10 @@ export class Field {
     g.add(water);
 
     this.buildLines();
+    const firstBlocker = g.children.length;
     this.buildObstacles(q);
     this.buildTrees(q);
+    this.cameraBlockers = g.children.slice(firstBlocker).filter((o) => !o.userData.cameraPasses);
     this.buildBases();
     this.buildPads();
     this.crowd = this.buildStands();
@@ -144,6 +149,15 @@ export class Field {
     this.paintStrip(FIELD.mudHalf + 1.1, -hz, FIELD.mudHalf + 1.1, hz, 0.45, TEAM_COLORS[1]);
   }
 
+  /** Hide any side of the boundary hedge the camera is outside of, so it can't block the view of the field. */
+  clearHedges(cam: THREE.Vector3) {
+    for (const h of this.hedges) {
+      const alongZ = h.position.x !== 0;
+      const past = alongZ ? cam.x * Math.sign(h.position.x) - Math.abs(h.position.x) : cam.z * Math.sign(h.position.z) - Math.abs(h.position.z);
+      h.visible = past < -0.6;
+    }
+  }
+
   private buildObstacles(q: Quality) {
     const mats: Record<Box['kind'], THREE.Material | THREE.Material[]> = {
       hay: toon(0xffffff, { map: hayTex() }),
@@ -206,6 +220,8 @@ export class Field {
         // White door frames.
         const frame = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.25, 3.4), toon(0xffffff));
         frame.position.set(barn.x + s * barn.hx, heightAt(barn.x, barn.z) + 2.7, barn.z);
+        // Thin, and right at camera height: stopping for it would jolt the view at every doorway.
+        frame.userData.cameraPasses = true;
         this.group.add(frame);
       }
     }
@@ -358,6 +374,7 @@ export class Field {
       m.position.set((x0 + x1) / 2, heightAt((x0 + x1) / 2, (z0 + z1) / 2) + 0.5, (z0 + z1) / 2);
       m.castShadow = true;
       this.group.add(m);
+      this.hedges.push(m);
     }
     // Pennant strings along the sidelines in team colors.
     for (const side of [-1, 1]) {
