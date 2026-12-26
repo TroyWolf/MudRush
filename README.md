@@ -111,7 +111,7 @@ packages/client   Vite + Three.js: toon-shaded rendering, chase camera and first
 - **Client prediction.** Each client runs the same `stepRunner` on its own runner, so movement responds instantly. When a snapshot arrives, the client takes the server's state and replays the inputs the server hasn't processed yet.
 - **Interpolation.** Other runners are drawn 100 ms in the past, smoothed between snapshots.
 - **Lag compensation.** When you lunge, the server also checks where your target was when you saw them: your ping plus the 100 ms delay, up to 200 ms back. Close calls go your way.
-- **Bots.** Each team's first bot defends and the others lean toward attacking. Every bot drops what it's doing to chase a carrier who has its flag, rescue a stuck teammate nearby, recover a dropped flag, or grab a power-up.
+- **Bots.** Each team's first bot defends and the others lean toward attacking. Every bot drops what it's doing to chase a carrier who has its flag, rescue a stuck teammate nearby, recover a dropped flag, or grab a power-up. They are deliberately imperfect (slower to react, a little slower on their feet, and sometimes they miss) so people can beat them. To change the difficulty, edit the `BOT` numbers at the top of `packages/server/src/bot.ts`.
 - **Sound.** All sounds are synthesized with Web Audio. The announcer uses the browser's built-in speech and can be turned off in the lobby.
 
 To change the field, edit `packages/shared/src/map.ts`. The Red half is described once and mirrored onto the Blue half. Tests check that spawns, flags and pads stay clear of obstacles.
