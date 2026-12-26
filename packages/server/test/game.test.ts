@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { NO_INPUT, RULES, TICK_RATE, ITEM_BOMB, MAP, baseOf, heightAt, inputToMsg, type RunnerInput, type ServerMsg, type Team, type ClientMsg } from '@mudrush/shared';
+import { NO_INPUT, RULES, RUN, TICK_RATE, ITEM_BOMB, MAP, baseOf, heightAt, inputToMsg, type RunnerInput, type ServerMsg, type Team, type ClientMsg } from '@mudrush/shared';
+import { BOT } from '../src/bot';
 import { Game, type Player } from '../src/game';
 
 const FACE_PX = -Math.PI / 2; // facing +X
@@ -252,6 +253,38 @@ describe('bots', () => {
     const g2 = new Game(3);
     g2.addHuman(null, 'Solo', 'auto', 0);
     expect(g2.players.size).toBe(1);
+  });
+
+  /** One human (Red) and one bot (Blue), in play. */
+  const duel = () => {
+    const g = new Game(1);
+    const me = g.addHuman(null, 'Solo', 0)!;
+    const bot = [...g.players.values()].find((p) => p.bot)!;
+    while (g.phase !== 'play') g.step();
+    return { g, me, bot };
+  };
+
+  it('give you a moment before they lunge', () => {
+    for (let round = 0; round < 30; round++) {
+      const { g, me, bot } = duel();
+      Object.assign(me.s, { x: 20, z: 0, y: heightAt(20, 0), immune: 0 });
+      Object.assign(bot.s, { x: 22, z: 0, y: heightAt(22, 0), yaw: FACE_NX });
+      let ticks = 0;
+      while (bot.s.lunge <= 0 && me.s.stuck <= 0 && ticks < 90) { g.step(); ticks++; }
+      expect(ticks).toBeGreaterThanOrEqual(BOT.reactionTicks[0]);
+      expect(ticks).toBeLessThan(90);
+    }
+  });
+
+  it('run slower than a sprinting flag carrier', () => {
+    const { g, bot } = duel();
+    let top = 0;
+    for (let i = 0; i < TICK_RATE * 20; i++) {
+      g.step();
+      if (bot.s.boost <= 0 && bot.s.lunge <= 0 && bot.s.lungeCd <= 0) top = Math.max(top, Math.hypot(bot.s.vx, bot.s.vz));
+    }
+    expect(top).toBeGreaterThan(RUN.walk);
+    expect(top).toBeLessThan(RUN.sprint * RUN.carryMult);
   });
 
   it('play a real match: they tag, grab flags and rescue', () => {

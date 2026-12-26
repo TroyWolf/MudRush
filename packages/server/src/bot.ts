@@ -16,6 +16,41 @@ const dist = (a: P2, b: P2) => Math.hypot(a.x - b.x, a.z - b.z);
 const TICKS_PER_SEC = Math.round(1 / DT);
 
 /**
+ * How good the bots are. They are deliberately imperfect so people can beat them: tune difficulty here.
+ * Ranges are [min, max], picked at random each time.
+ */
+export const BOT = {
+  /** Ticks between getting an enemy in range and lunging (divided by the bot's skill, 0.75-1). */
+  reactionTicks: [9, 18],
+  /** Chance that a lunge goes wide, and by how many radians. */
+  missChance: 0.35,
+  missAngle: [0.9, 1.3],
+  /** Extra seconds to wait after the lunge cooldown before trying again. */
+  lungePause: [0.5, 1],
+  /** Fastest turn, in radians per tick. Much lower and bots circle flags and stuck teammates. */
+  turn: 0.3,
+  /** Fraction of a human's running speed. At 0.9 a sprinting flag carrier just outpaces them. */
+  speed: 0.9,
+  /** Bots in a hurry stop sprinting below this much stamina. */
+  urgentStamina: 0.3,
+  /** Seconds between looks at the enemy being chased; in between, bots run to where they last saw them. */
+  trackEvery: 0.4,
+  /** Dodge taggers within this many meters, this hard. */
+  dodgeRange: 5,
+  dodgeStrength: 1,
+  /** Seconds before a bot notices that its flag was taken. */
+  noticeFlag: [0.5, 1.5],
+  /** Besides defenders, this many of the closest bots chase a flag carrier, plus any within chaseRange meters. */
+  chasers: 1,
+  chaseRange: 8,
+  /** How far away defenders and attackers spot intruders, in meters. */
+  defenderSight: 18,
+  attackerSight: 8,
+} as const;
+
+const between = ([min, max]: readonly [number, number]) => min + Math.random() * (max - min);
+
+/**
  * What blocks a runner at (x, z): 0 = nothing, 1 = something low enough to hop, 2 = a wall, tree or the field edge.
  */
 function blockAt(x: number, z: number, feetY: number, r = 0.55): 0 | 1 | 2 {
@@ -42,6 +77,12 @@ export class Bot {
   private lastPos: P2 = { x: 0, z: 0 };
   private nextCheck = 0;
   private reaction = 0;
+  /** Earliest tick for the next lunge. */
+  private nextLunge = 0;
+  /** When this bot notices that its flag was taken (0 = flag not taken). */
+  private noticeAt = 0;
+  /** Where we last saw the enemy we are chasing. */
+  private seen = { id: -1, x: 0, z: 0, until: 0 };
   private helpCalled = false;
   /** Turns left or right first around obstacles, so bots don't all pick the same side. */
   private readonly hand = Math.random() < 0.5 ? 1 : -1;
@@ -84,8 +125,8 @@ export class Bot {
         if (q.team === p.team || q.s.stuck > 0) continue;
         if (!canTagAt(q.team, s)) continue;
         const d = dist(q.s, s);
-        if (d > 8 || d < 0.01) continue;
-        const k = ((8 - d) / 8) * 1.6;
+        if (d > BOT.dodgeRange || d < 0.01) continue;
+        const k = ((BOT.dodgeRange - d) / BOT.dodgeRange) * BOT.dodgeStrength;
         vx += ((s.x - q.s.x) / d) * k;
         vz += ((s.z - q.s.z) / d) * k;
       }
@@ -98,9 +139,9 @@ export class Bot {
     if (want) {
       const st = this.steer(s, tx, tz, g.tick);
       yaw = st.yaw;
-      inp.mz = 1;
+      inp.mz = BOT.speed;
       inp.jump = st.jump;
-      inp.sprint = goal.urgent ? s.stamina > 0.05 : s.stamina > 0.45;
+      inp.sprint = goal.urgent ? s.stamina > BOT.urgentStamina : s.stamina > 0.45;
     } else if (goal.face) {
       yaw = yawOf(goal.face.x - s.x, goal.face.z - s.z);
     }
@@ -108,12 +149,10 @@ export class Bot {
     // Tagging: lunge at a taggable enemy right in front of us.
     const prey = this.prey(p, g);
     if (prey) {
-      const lead = 0.12;
-      const px = prey.s.x + prey.s.vx * lead, pz = prey.s.z + prey.s.vz * lead;
-      const d = Math.hypot(px - s.x, pz - s.z);
-      if (d < 4.5) yaw = yawOf(px - s.x, pz - s.z);
-      if (d < 3.0 && s.lungeCd <= 0) {
-        if (this.reaction <= 0) this.reaction = Math.round((3 + Math.random() * 5) / this.skill);
+      const d = dist(prey.s, s);
+      if (d < 4.5) yaw = yawOf(prey.s.x - s.x, prey.s.z - s.z);
+      if (d < 3.0 && s.lungeCd <= 0 && g.tick >= this.nextLunge) {
+        if (this.reaction <= 0) this.reaction = Math.round(between(BOT.reactionTicks) / this.skill);
         else if (--this.reaction <= 0) inp.lunge = true;
       }
     } else this.reaction = 0;
@@ -129,8 +168,13 @@ export class Bot {
       }
     }
 
-    this.yaw = approachAngle(this.yaw, yaw, 0.45);
+    this.yaw = approachAngle(this.yaw, yaw, BOT.turn);
     inp.yaw = this.yaw;
+    if (inp.lunge) {
+      this.nextLunge = g.tick + Math.round((RUN.lungeCooldown + between(BOT.lungePause)) * TICKS_PER_SEC);
+      // Lunges go where we face, so a wide one only needs this tick's yaw. Next tick we look back at the target.
+      if (Math.random() < BOT.missChance) inp.yaw += (Math.random() < 0.5 ? 1 : -1) * between(BOT.missAngle);
+    }
     return inp;
   }
 
@@ -148,10 +192,12 @@ export class Bot {
     if (s.carry >= 0) return { ...home, urgent: true, evade: true, stop: 0 };
 
     // 2. Our flag is being carried: chase the carrier (we can tag them anywhere).
-    if (myFlag.state === 'carried') {
+    if (myFlag.state !== 'carried') this.noticeAt = 0;
+    else if (!this.noticeAt) this.noticeAt = g.tick + Math.round(between(BOT.noticeFlag) * TICKS_PER_SEC);
+    if (myFlag.state === 'carried' && g.tick >= this.noticeAt) {
       const c = g.players.get(myFlag.carrier);
-      if (c && (closest(c.s, 2) || this.role === 'defend' || dist(s, c.s) < 15)) {
-        return { x: c.s.x + c.s.vx * 0.35, z: c.s.z + c.s.vz * 0.35, urgent: true, stop: 0 };
+      if (c && (closest(c.s, BOT.chasers) || this.role === 'defend' || dist(s, c.s) < BOT.chaseRange)) {
+        return { ...this.track(c, g.tick), urgent: true, stop: 0 };
       }
     }
     // 3. Dropped flags: send ours home, grab theirs.
@@ -173,8 +219,8 @@ export class Bot {
     }
 
     // 6. Defenders: chase intruders, otherwise patrol in front of the flag.
-    const intruder = this.nearestIntruder(p, g, this.role === 'defend' ? 30 : 12);
-    if (intruder) return { x: intruder.s.x + intruder.s.vx * 0.3, z: intruder.s.z + intruder.s.vz * 0.3, urgent: true, stop: 0 };
+    const intruder = this.nearestIntruder(p, g, this.role === 'defend' ? BOT.defenderSight : BOT.attackerSight);
+    if (intruder) return { ...this.track(intruder, g.tick), urgent: true, stop: 0 };
     if (this.role === 'defend') {
       const dir = team === 0 ? 1 : -1;
       const t = g.tick / TICKS_PER_SEC;
@@ -189,6 +235,14 @@ export class Bot {
       if (c) return { x: c.s.x - (team === 0 ? 3 : -3), z: c.s.z + this.patrol * 3, stop: 1.5 };
     }
     return { x: away.x, z: away.z, evade: teamSideAt(s.x) === enemy, stop: 0 };
+  }
+
+  /** Where we last saw an enemy we're chasing. Refreshed now and then, and right away for a new target. */
+  private track(q: Player, tick: number): P2 {
+    if (this.seen.id !== q.id || tick >= this.seen.until) {
+      this.seen = { id: q.id, x: q.s.x, z: q.s.z, until: tick + Math.round(BOT.trackEvery * TICKS_PER_SEC) };
+    }
+    return { x: this.seen.x, z: this.seen.z };
   }
 
   /** Nearest enemy we may tag (on our half, or carrying our flag) within range. */
