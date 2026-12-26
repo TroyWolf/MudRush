@@ -116,6 +116,18 @@ packages/client   Vite + Three.js: toon-shaded rendering, chase camera and first
 
 To change the field, edit `packages/shared/src/map.ts`. The Red half is described once and mirrored onto the Blue half. Tests check that spawns, flags and pads stay clear of obstacles.
 
+### Link preview image
+
+`packages/client/public/og.jpg` is the picture shown when someone shares a link to the game. It is drawn from the game's own models by a page that only exists in development. To change it, edit `packages/client/og.html` (text) or `packages/client/src/og.ts` (scene), view it at http://localhost:5173/og.html while `npm run dev` is running, then capture it with Chrome and ImageMagick:
+
+```bash
+google-chrome --headless --hide-scrollbars --window-size=1200,800 --force-device-scale-factor=2 \
+  --virtual-time-budget=8000 --screenshot=/tmp/og.png http://localhost:5173/og.html
+convert /tmp/og.png -crop 2400x1260+0+0 +repage -resize 1200x630 -strip -quality 86 packages/client/public/og.jpg
+```
+
+Then raise the `?v=` number on both image tags in `packages/client/index.html`, because apps cache previews. The tags point at `https://mudrush.app`, so change them if you host your own copy.
+
 ### Tests
 
 ```bash
