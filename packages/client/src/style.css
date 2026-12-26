@@ -124,6 +124,8 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 #boost-label { color: #35e0ff; }
 
 #stuck-panel { position: absolute; left: 50%; top: 62%; transform: translate(-50%, -50%); text-align: center; }
+/* In the chase view the runner fills the lower middle of the screen, so keep it clear. */
+#hud.third #stuck-panel { top: 32%; }
 #stuck-panel svg { display: block; margin: 0 auto; overflow: visible; }
 #stuck-panel circle { fill: rgba(60,35,15,.5); stroke-width: 9; }
 .st-base { stroke: rgba(255,255,255,.2); }

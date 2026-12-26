@@ -2,7 +2,7 @@ import { clamp, wrapAngle } from '@mudrush/shared';
 
 export interface MoveInput { mx: number; mz: number; sprint: boolean; jump: boolean; lunge: boolean; use: boolean }
 
-/** Keyboard and pointer-lock mouse input for a first-person runner. */
+/** Keyboard and pointer-lock mouse input for the player's runner. */
 export class Input {
   readonly keys = new Set<string>();
   yaw = 0;
@@ -15,6 +15,7 @@ export class Input {
   private jumpLatch = false;
   onScoreboard: (show: boolean) => void = () => {};
   onHelp: () => void = () => {};
+  onToggleView: () => void = () => {};
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     addEventListener('keydown', (e) => {
@@ -25,6 +26,7 @@ export class Input {
       if (e.code === 'Space') this.jumpLatch = true;
       if (e.code === 'KeyQ' || e.code === 'KeyE') this.useLatch = true;
       if (e.code === 'KeyF') this.onHelp();
+      if (e.code === 'KeyV') this.onToggleView();
     });
     addEventListener('keyup', (e) => {
       if (e.code === 'Tab') { e.preventDefault(); this.onScoreboard(false); }

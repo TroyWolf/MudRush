@@ -212,6 +212,7 @@ export class Hud {
       (title ? '<div class="foot">Next match starts soon…</div>' : '');
   }
 
+  setThirdPerson(on: boolean) { $('hud').classList.toggle('third', on); }
   showPause(show: boolean) { $('pause').classList.toggle('hidden', !show); }
   netinfo(text: string) { $('netinfo').textContent = text; }
 }

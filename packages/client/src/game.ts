@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {
   DT, TICK_RATE, RULES, RUN, TEAM_CSS, TEAM_NAMES, ITEM_BOOST, EV_JUMP, EV_LAND, EV_LUNGE, EV_BOOST, EV_THROW,
   decodeRunner, cloneRunner, stepRunner, inputToMsg, msgToInput, lerpAngle, teamSideAt, canTagAt, baseOf,
-  groundAt, inMud, dirFromYawPitch,
+  groundAt, heightAt, inMud, dirFromYawPitch,
   type RunnerState, type RunnerInput, type ServerMsg, type GameInfo, type Team, type StepContext, type Phase,
 } from '@mudrush/shared';
 import type { Net } from './net';
@@ -18,6 +18,15 @@ import { Effects } from './render/effects';
 
 const BASE_FOV = 80;
 const ORBIT_TIME = 2.6;
+
+/** Chase camera: it swings around a point this far above the runner's feet... */
+const CHASE_HEIGHT = 2.7;
+/** ...at this distance behind it... */
+const CHASE_DIST = 3;
+/** ...looking this much further down than the aim, so the crosshair rests on the ground near where a level bomb lands. */
+const CHASE_TILT = 0.18;
+/** Gap kept between the chase camera and scenery, and between it and the ground. */
+const CHASE_GAP = 0.25;
 
 interface Remote {
   id: number;
@@ -60,6 +69,11 @@ export class Game {
   private endInfo: { title: string; awards: import('@mudrush/shared').Award[] } | null = null;
   private showBoard = false;
 
+  private thirdPerson = localStorage.getItem('mud.view') !== 'first';
+  /** How far out the chase camera is, from the runner's eye (0) to its full distance (1). */
+  private chaseOut = 1;
+  private ray = new THREE.Raycaster();
+  private eye = new THREE.Vector3();
   private fov = BASE_FOV;
   private fovKick = 0;
   private bobPhase = 0;
@@ -89,11 +103,13 @@ export class Game {
     for (const f of this.flags) this.kit.scene.add(f.root);
     this.vm = new ViewModel(myTeam, this.kit.vmCamera);
     this.ownAvatar = new Avatar(myTeam, 0, myId);
+    this.ownAvatar.leanFlagAside();
     this.ownAvatar.root.visible = false;
     this.kit.scene.add(this.ownAvatar.root);
 
     this.hud.myId = myId;
     this.hud.myTeam = myTeam;
+    this.hud.setThirdPerson(this.thirdPerson);
     this.hud.show();
 
     net.onMessage = (m) => this.onMessage(m);
@@ -101,6 +117,13 @@ export class Game {
     input.onHelp = () => {
       net.send({ t: 'help' });
       if (this.pred && this.pred.stuck > 0) this.hud.toast('You yelled for help!');
+    };
+    input.onToggleView = () => {
+      this.thirdPerson = !this.thirdPerson;
+      this.chaseOut = 1;
+      localStorage.setItem('mud.view', this.thirdPerson ? 'third' : 'first');
+      this.hud.setThirdPerson(this.thirdPerson);
+      this.hud.toast(this.thirdPerson ? 'Chase view' : 'First-person view', 1200);
     };
     addEventListener('mousemove', (e) => { if (input.locked) this.vm.addSway(e.movementX, e.movementY); });
     setInterval(() => net.send({ t: 'ping', c: performance.now(), rtt: Math.round(net.rtt) }), 2000);
@@ -534,24 +557,54 @@ export class Game {
         cam.fov = 60;
       }
     }
-    this.vm.group.visible = !orbit;
-    this.ownAvatar.root.visible = orbit;
+    this.vm.group.visible = !orbit && !this.thirdPerson;
+    this.ownAvatar.root.visible = orbit || this.thirdPerson;
     if (!orbit) {
       const speed = Math.hypot(s.vx, s.vz);
       const bob = Math.sin(this.bobPhase * 2) * 0.045 * this.bobAmt;
       const sway = Math.cos(this.bobPhase) * 0.02 * this.bobAmt;
       const sh = this.effects.shake;
-      cam.position.set(this.own.x, this.own.y + RUN.eye - this.sink + bob, this.own.z);
-      cam.rotation.set(this.input.pitch + (Math.random() - 0.5) * sh * 0.04, this.input.yaw + (Math.random() - 0.5) * sh * 0.04, sway * 0.3);
+      const shakeX = (Math.random() - 0.5) * sh * 0.04, shakeY = (Math.random() - 0.5) * sh * 0.04;
+      if (this.thirdPerson) {
+        this.placeChaseCamera(dt);
+        cam.rotation.set(Math.max(-1.55, this.input.pitch - CHASE_TILT) + shakeX, this.input.yaw + shakeY, 0);
+      } else {
+        cam.position.set(this.own.x, this.own.y + RUN.eye - this.sink + bob, this.own.z);
+        cam.rotation.set(this.input.pitch + shakeX, this.input.yaw + shakeY, sway * 0.3);
+      }
       // FOV: wider when fast, a punch on lunges and boosts.
       this.fovKick = Math.max(0, this.fovKick - dt * 30);
       const target = BASE_FOV + (s.sprinting ? 7 : 0) + (s.boost > 0 ? 12 : 0) + Math.max(0, speed - RUN.walk) * 0.8 - (s.stuck > 0 ? 8 : 0) + this.fovKick;
       this.fov += (target - this.fov) * (1 - Math.exp(-dt * 8));
       cam.fov = this.fov;
     }
+    this.field.clearHedges(cam.position);
     cam.updateProjectionMatrix();
     const fwd = dirFromYawPitch(this.input.yaw, 0);
-    this.audio.setListener(cam.position, fwd);
+    // In the chase view, keep hearing from the runner's head so close sounds stay close.
+    this.audio.setListener(!orbit && this.thirdPerson ? this.eye : cam.position, fwd);
+  }
+
+  /** Put the camera up and behind the runner, pulled in as far as needed to stay clear of scenery. */
+  private placeChaseCamera(dt: number) {
+    const cam = this.kit.camera, eye = this.eye;
+    eye.set(this.own.x, this.own.y + RUN.eye - this.sink, this.own.z);
+    const back = dirFromYawPitch(this.input.yaw, this.input.pitch);
+    const dir = this.tmpV.set(
+      this.own.x - back.x * CHASE_DIST, this.own.y + CHASE_HEIGHT - back.y * CHASE_DIST, this.own.z - back.z * CHASE_DIST,
+    ).sub(eye);
+    const full = dir.length();
+    dir.divideScalar(full);
+    this.ray.set(eye, dir);
+    this.ray.far = full + CHASE_GAP;
+    const hit = this.ray.intersectObjects(this.field.cameraBlockers, false)[0];
+    const free = hit ? Math.max(0, hit.distance - CHASE_GAP) / full : 1;
+    // Snap in when blocked, ease back out once clear.
+    this.chaseOut = Math.min(free, this.chaseOut + (1 - this.chaseOut) * (1 - Math.exp(-dt * 6)));
+    cam.position.copy(eye).addScaledVector(dir, full * this.chaseOut);
+    cam.position.y = Math.max(cam.position.y, heightAt(cam.position.x, cam.position.z) + CHASE_GAP);
+    // Too close to see past the runner: hide it rather than look through its head.
+    if (cam.position.distanceTo(eye) < 1) this.ownAvatar.root.visible = false;
   }
 
   // --- HUD ---------------------------------------------------------------------

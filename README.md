@@ -52,6 +52,7 @@ There's no shooting. On your half of the field you **lunge to tag** intruders, a
 | Left click | Lunge and tag |
 | Right click or Q | Use your item |
 | F | Call for help |
+| V | Switch between the chase view and first person |
 | Tab | Scoreboard |
 | Esc | Pause menu: resume, or leave the match |
 
@@ -101,7 +102,7 @@ Players open `http://<host>:8080`. To play over the internet, put it behind a re
 ```
 packages/shared   Code used by both server and client: field layout and collisions, runner movement, tag rules, mud bombs, network messages
 packages/server   Node server: authoritative 30 Hz simulation, teams, match flow, tags with lag compensation, rescues, flags, power-ups, team bots (bot.ts)
-packages/client   Vite + Three.js: toon-shaded rendering, first-person arms, prediction, HUD, effects, synthesized audio and announcer
+packages/client   Vite + Three.js: toon-shaded rendering, chase camera and first-person view, prediction, HUD, effects, synthesized audio and announcer
 ```
 
 ### How it works
