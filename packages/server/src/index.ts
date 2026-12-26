@@ -11,7 +11,7 @@ const STATIC_DIR = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
-  '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.wasm': 'application/wasm',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.json': 'application/json', '.wasm': 'application/wasm',
 };
 
 /** Players per team; bots fill empty spots. The first player to join can change it from the lobby. */
